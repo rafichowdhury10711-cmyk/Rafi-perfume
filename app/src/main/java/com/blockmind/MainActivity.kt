@@ -70,6 +70,7 @@ private val CreamDim = Color(0xFFB9AE98)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        CrashLog.install(this)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
@@ -144,6 +145,16 @@ fun BlockMindScreen() {
         Text("BLOCKMIND", color = Cream, fontSize = 22.sp, fontWeight = FontWeight.Bold, letterSpacing = 6.sp)
         Text("VPN engine test", color = CreamDim, fontSize = 13.sp)
         Spacer(Modifier.height(24.dp))
+
+        var crash by remember { mutableStateOf(CrashLog.read(ctx)) }
+        crash?.let { text ->
+            Card2 {
+                Text("Last error (screenshot this)", color = Cream, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text(text, color = CreamDim, fontSize = 9.sp)
+                TextButton(onClick = { CrashLog.clear(ctx); crash = null }) { Text("Clear", color = CreamDim) }
+            }
+            Spacer(Modifier.height(16.dp))
+        }
 
         ShieldPulse(active = running)
 
@@ -309,6 +320,11 @@ class BlockVpnService : VpnService() {
 
     // ---------------------------------------------------------------- lifecycle
 
+    override fun onCreate() {
+        super.onCreate()
+        CrashLog.install(this)
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
             stopVpn()
@@ -387,6 +403,8 @@ class BlockVpnService : VpnService() {
             }
         } catch (e: IOException) {
             if (debug) Log.d(TAG, "loop ended: ${e.message}")
+        } catch (e: Throwable) {
+            CrashLog.record(this, e)
         }
     }
 
@@ -598,5 +616,38 @@ object Net {
         if (c == 0) c = 0xFFFF
         put16(p, 26, c)
         return p
+    }
+}
+
+// =====================================================================
+//  PART 4: Crash recorder (saves the last error so the app can show it)
+// =====================================================================
+
+object CrashLog {
+    private const val PREFS = "blockmind"
+    private const val KEY = "last_error"
+    private var installed = false
+
+    fun install(ctx: Context) {
+        if (installed) return
+        installed = true
+        val app = ctx.applicationContext
+        val old = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            record(app, e)
+            old?.uncaughtException(t, e)
+        }
+    }
+
+    fun record(ctx: Context, e: Throwable) {
+        val text = Log.getStackTraceString(e).take(1500)
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, text).commit()
+    }
+
+    fun read(ctx: Context): String? =
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null)
+
+    fun clear(ctx: Context) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY).apply()
     }
 }
