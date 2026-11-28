@@ -443,8 +443,9 @@ class BlockVpnService : VpnService() {
 
     /** Send an allowed query to the real DNS server. protect() keeps this socket OUTSIDE our VPN (no loop). */
     private fun forward(query: ByteArray): ByteArray? {
-        val s = DatagramSocket()
+        var s: DatagramSocket? = null
         return try {
+            s = DatagramSocket()
             protect(s)
             s.soTimeout = 4000
             s.connect(InetSocketAddress(UPSTREAM_DNS, 53))
@@ -456,7 +457,7 @@ class BlockVpnService : VpnService() {
         } catch (_: Exception) {
             null
         } finally {
-            s.close()
+            s?.close()
         }
     }
 
